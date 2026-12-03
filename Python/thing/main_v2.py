@@ -50,13 +50,19 @@ desktop_shortcuts = [{
 windows = []
 time = ""
 date = ""
-unread_emails = 0
+emails = [{"subject": "Meeting Reminder", "sender": "bob@company.org", "content": "Don't forget about the meeting tomorrow at 10 AM.", "unread": True}]
+
+def make_gradient(dims, color1, color2, vertical = False):
+    g = p.Surface((1, 2)) if vertical else p.Surface((2, 1))
+    g.set_at((0, 0), color1)
+    g.set_at((0 if vertical else 1, 1 if vertical else 0), color2)
+    return p.transform.smoothscale(g, dims)
 
 def draw_bevel(rect, colour, variation, width):
-    p.draw.polygon(screen, tuple(min(255, (c + variation if width > 0 else c - variation)) for c in colour), [rect.topleft, (rect.right-1, rect.top), (rect.right - abs(width) - 1, rect.top + abs(width)), (rect.left + abs(width), rect.top + abs(width))])
-    p.draw.polygon(screen, tuple(min(255,(c + variation if width > 0 else c - variation)) for c in colour), [rect.topleft, (rect.left, rect.bottom-1), (rect.left + abs(width), rect.bottom - abs(width) - 1), (rect.left + abs(width), rect.top + abs(width))])
-    p.draw.polygon(screen, tuple(max(0, (c - variation if width > 0 else c + variation)) for c in colour), [(rect.right-1, rect.top), (rect.right-1, rect.bottom - 1), (rect.right - abs(width) - 1, rect.bottom - abs(width) - 1), (rect.right - abs(width) - 1, rect.top + abs(width))])
-    p.draw.polygon(screen, tuple(max(0, (c - variation if width > 0 else c + variation)) for c in colour), [(rect.left, rect.bottom - 1), (rect.right-1, rect.bottom - 1), (rect.right - abs(width) - 1, rect.bottom - abs(width) - 1), (rect.left + abs(width), rect.bottom - abs(width) - 1)])
+    p.draw.polygon(screen, tuple(max(0, min(255, (c + variation if width > 0 else c - variation))) for c in colour), [rect.topleft, (rect.right-1, rect.top), (rect.right - abs(width) - 1, rect.top + abs(width)), (rect.left + abs(width), rect.top + abs(width))])
+    p.draw.polygon(screen, tuple(max(0, min(255,(c + variation if width > 0 else c - variation))) for c in colour), [rect.topleft, (rect.left, rect.bottom-1), (rect.left + abs(width), rect.bottom - abs(width) - 1), (rect.left + abs(width), rect.top + abs(width))])
+    p.draw.polygon(screen, tuple(max(0, min(255, (c - variation if width > 0 else c + variation))) for c in colour), [(rect.right-1, rect.top), (rect.right-1, rect.bottom - 1), (rect.right - abs(width) - 1, rect.bottom - abs(width) - 1), (rect.right - abs(width) - 1, rect.top + abs(width))])
+    p.draw.polygon(screen, tuple(max(0, min(255, (c - variation if width > 0 else c + variation))) for c in colour), [(rect.left, rect.bottom - 1), (rect.right-1, rect.bottom - 1), (rect.right - abs(width) - 1, rect.bottom - abs(width) - 1), (rect.left + abs(width), rect.bottom - abs(width) - 1)])
 
 def draw_background():
     screen.blit(background, (0, 0))
@@ -72,10 +78,10 @@ def draw_desktop_shortcuts():
 
         if shortcut["name"] == "Email":
             img = None
-            if unread_emails > 9:
+            if sum(1 for x in emails if x["unread"]) > 9:
                 img = p.image.load("thing/files/notification_9+.png").convert_alpha()
             else:
-                img = p.image.load(f"thing/files/notification_{str(unread_emails)}.png").convert_alpha()
+                img = p.image.load(f"thing/files/notification_{str(sum(1 for x in emails if x['unread']))}.png").convert_alpha()
             img = p.transform.scale(img, (30, 30))
             temp_pos = shortcut["img-rect"].topleft
             screen.blit(img, (temp_pos[0]+55, temp_pos[1]+5))
@@ -136,22 +142,12 @@ def draw_windows():
     global windows
     for window in windows:
         if window[0] == "email":
+            p.draw.rect(screen, (0, 0, 0), window[1].move(10, 10))
+            p.draw.rect(screen, (212, 207, 201), window[1].inflate(2, 2))
             p.draw.rect(screen, (212, 207, 201), window[1])
-            draw_bevel(window[1], (212, 207, 201), 30, 2)
-            top_bar = p.Rect(window[1].x+3, window[1].y+3, window[1].width-6, 40)
-            p.draw.rect(screen, (0, 0, 255), top_bar)
-            icon = p.image.load("thing/files/email_icon.png")
-            icon = p.transform.scale(icon, (30, 30))
-            screen.blit(icon, p.Rect(top_bar.x+5, top_bar.y+5, 30, 30))
-            text = font.render("Email", True, (255, 255, 255))
-            text_rect = text.get_rect(centery = window[1].y+22, x = window[1].x + 50)
-            screen.blit(text, text_rect)
-            close = p.Rect(top_bar.right - 31, top_bar.centery-10, 20, 20)
-            p.draw.rect(screen, (212, 207, 201), close)
-            minimise_icon = p.image.load("thing/files/close.png")
-            minimise_icon = p.transform.scale(minimise_icon, (20, 20))
-            screen.blit(minimise_icon, (close.x, close.y))
-            draw_bevel(close, (212, 207, 201), 20, 2)
+            draw_bevel(window[1], (212, 207, 201), 20, 2)
+            screen.blit(make_gradient((window[1].width-4, 20), (3, 63, 178), (79, 184, 235)), (window[1].left + 2, window[1].top + 2))
+            p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window[1].left + 14, window[1].top + 34, window[1].width//3 - 14, window[1].height - 44))) and draw_bevel(temp, (232, 227, 221), 100, -5)
 
 running = True
 time_delta = 0
@@ -161,13 +157,7 @@ start_menu_open = False
 selection_box = False
 mouse_before = (0, 0)
 mouse_after = (0, 0)
-email_shortcut_selected = False
-email_timer = -10
-email_activated = False
 email_window_pos = (640, 360)
-calendar_shortcut_selected = False
-calendar_timer = -10
-calendar_activated = False
 calendar_window_pos = (640, 360)
 
 do_startup = False
@@ -184,7 +174,7 @@ while running:
         if event.type == p.QUIT:
             running = False
         if event.type == p.MOUSEBUTTONDOWN:
-            if event.button != 2:
+            if event.button == 1 or event.button == 3:
                 click_start.play()
             if event.button == 1:
                 if p.Rect(20, 670, 125, 40).collidepoint(event.pos):
@@ -194,17 +184,17 @@ while running:
                 for shortcut in desktop_shortcuts:
                     if shortcut["rect"].collidepoint(event.pos):
                         pressing.append((shortcut["name"], shortcut["rect"], shortcut))
-            if len(pressing) == 0:
-                selection_box = True
-                mouse_before = p.mouse.get_pos()
-                mouse_after = p.mouse.get_pos()
-                email_shortcut_selected = False
-                calendar_shortcut_selected = False
+                if len(pressing) == 0:
+                    selection_box = True
+                    mouse_before = p.mouse.get_pos()
+                    mouse_after = p.mouse.get_pos()
+                    email_shortcut_selected = False
+                    calendar_shortcut_selected = False
         if event.type == p.MOUSEMOTION:
             if selection_box:
                 mouse_after = p.mouse.get_pos()
         if event.type == p.MOUSEBUTTONUP:
-            if event.button != 2:
+            if event.button == 1 or event.button == 3:
                 click_end.play()
             if event.button == 1:
                 if selection_box:
@@ -227,7 +217,6 @@ while running:
                             item["selected"] = False
                             if item["func"]:
                                 item["func"]()
-                            print(windows)
                         else:
                             selected = item["name"]
                             print(f"Selected: {selected}")
