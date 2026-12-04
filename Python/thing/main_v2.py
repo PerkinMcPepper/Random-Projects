@@ -24,11 +24,11 @@ time_font = p.font.Font("thing/files/Silkscreen.ttf", 14)
 id = -1
 
 desktop_shortcuts = [{
-    "name": "Email",
-    "image": "thing/files/email_icon.png",
+    "name": "Inbox",
+    "image": "thing/files/inbox_icon.png",
     "rect": p.Rect(30, 30, 75, 75),
     "img-rect": p.Rect(30, 30, 75, 75),
-    "func": lambda: exec("windows.append((\"email\", p.Rect(290, 110, 700, 500), id + 1))\nid += 1", globals()),
+    "func": lambda: exec("windows.append((\"inbox\", p.Rect(290, 110, 700, 500), id + 1, []))\nid += 1", globals()),
     "select-rect": p.Rect(15, 25, 105, 105),
     "text-center": (68, 110),
     "selected": False,
@@ -39,7 +39,7 @@ desktop_shortcuts = [{
     "image": "thing/files/calendar_icon.png",
     "rect": p.Rect(30, 130, 75, 75),
     "img-rect": p.Rect(30, 130, 75, 75),
-    "func": lambda: exec("windows.append((\"calendar\", p.Rect(290, 110, 700, 500), id + 1))\nid += 1", globals()),
+    "func": lambda: exec("windows.append((\"calendar\", p.Rect(290, 110, 700, 500), id + 1, []))\nid += 1", globals()),
     "select-rect": p.Rect(15, 125, 105, 105),
     "text-center": (68, 210),
     "selected": False,
@@ -76,7 +76,7 @@ def draw_desktop_shortcuts():
         label_rect = label.get_rect(center=(shortcut["text-center"]))
         screen.blit(label, label_rect)
 
-        if shortcut["name"] == "Email":
+        if shortcut["name"] == "Inbox":
             img = None
             if sum(1 for x in emails if x["unread"]) > 9:
                 img = p.image.load("thing/files/notification_9+.png").convert_alpha()
@@ -141,13 +141,25 @@ def draw_start_menu():
 def draw_windows():
     global windows
     for window in windows:
-        if window[0] == "email":
+        if window[0] == "inbox":
             p.draw.rect(screen, (0, 0, 0), window[1].move(10, 10))
             p.draw.rect(screen, (212, 207, 201), window[1].inflate(2, 2))
             p.draw.rect(screen, (212, 207, 201), window[1])
             draw_bevel(window[1], (212, 207, 201), 20, 2)
-            screen.blit(make_gradient((window[1].width-4, 20), (3, 63, 178), (79, 184, 235)), (window[1].left + 2, window[1].top + 2))
-            p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window[1].left + 14, window[1].top + 34, window[1].width//3 - 14, window[1].height - 44))) and draw_bevel(temp, (232, 227, 221), 100, -5)
+            title_bar = p.Rect(window[1].left + 2, window[1].top + 2, window[1].width-4, 20)
+            screen.blit(make_gradient(title_bar.size, (3, 63, 178), (79, 184, 235)), title_bar.topleft)
+            p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window[1].left + 10, window[1].top + 30, window[1].width//3 - 20, window[1].height - 40))) and draw_bevel(temp, (232, 227, 221), 100, -5)
+            p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window[1].left + window[1].width//3 + 10, window[1].top + 30, (window[1].width*2)//3 - 20, window[1].height - 40))) and draw_bevel(temp, (232, 227, 221), 100, -5)
+            text = font.render("Inbox", True, (255, 255, 255))
+            text_rect = text.get_rect(center=(window[1].left + text.get_width()//2 + 5, window[1].top + 10))
+            screen.blit(text, text_rect)
+            img = p.image.load("thing/files/inbox_icon.png").convert_alpha()
+            screen.blit(p.transform.scale(img, (20, 20)), (text_rect.right + 5, window[1].top))
+            img = p.image.load("thing/files/underline.png").convert_alpha()
+            temp_rect = font.render("I", True, (255, 255, 255)).get_rect(topleft=(text_rect.left, text_rect.top - 1))
+            temp_surface = p.Surface(temp_rect.size, p.SRCALPHA)
+            temp_surface.blit(img, (0, 0))
+            screen.blit(temp_surface, (temp_rect.left, temp_rect.top + 7))
 
 running = True
 time_delta = 0
@@ -168,6 +180,7 @@ if do_startup:
     while startup_sound.get_num_channels() > 0:
         p.time.delay(1)
 
+p.event.clear()
 while running:
     elapsed_time += time_delta
     for event in p.event.get():
