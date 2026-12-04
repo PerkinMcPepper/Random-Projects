@@ -23,6 +23,34 @@ time_font = p.font.Font("thing/files/Silkscreen.ttf", 14)
 
 id = -1
 
+class Button:
+    def __init__(self, rect, click, draw={"normal": {}}, info = None, hover = None, enabled = True, hidden = False):
+        self.rect = rect
+        self.click = click
+        self.draw = draw
+        self.info = info
+        self.hover = hover
+        self.enabled = enabled
+        self.hidden = hidden
+    def draw_button(self, surface, pressed):
+        if self.hidden:
+            return
+        if "pressed" in self.draw:
+            draw = self.draw[pressed] if pressed else self.draw["normal"]
+        else:
+            draw = self.draw["normal"]
+        p.draw.rect(surface, (212, 207, 201) if not "draw" in draw else draw["colour"], self.rect)
+        if "bevels" in draw:
+            draw_bevel(self.rect, draw["bevels"]["colour"], draw["bevels"]["variation"], draw["bevels"]["width"])
+        if "image" in draw:
+            surface.blit(draw["image"], draw["img-rect"])
+    def set_rect(self, rect):
+        prev_rect = self.rect
+        self.rect = rect
+        if "img-rect" in self.draw:
+            self.draw["img-rect"] = p.Rect(0, 0, 0, 0).move(self.rect.left - prev_rect.left, self.rect.top - prev_rect.top).inflate(self.rect.width - prev_rect.width, self.rect.height - prev_rect.height)
+        return self
+        
 desktop_shortcuts = [{
     "name": "Inbox",
     "image": "thing/files/inbox_icon.png",
@@ -51,6 +79,15 @@ windows = []
 time = ""
 date = ""
 emails = [{"subject": "Meeting Reminder", "sender": "bob@company.org", "content": "Don't forget about the meeting tomorrow at 10 AM.", "unread": True}]
+shutdown_button = Button(
+    p.Rect(40, 570, 40, 40),
+    lambda: exec("running = False", globals()),
+    {"normal": {"image": p.transform.scale(p.image.load("thing/files/shutdown.png").convert_alpha(), (40, 40)),
+                "img-rect": p.Rect(40, 570, 40, 40)}},
+    info = {"name": "Shutdown"})
+random_buttons = [
+    Button(p.Rect(20, 670, 125, 40), lambda: exec("start_menu_open = not start_menu_open", globals())),
+    shutdown_button]
 
 def make_gradient(dims, color1, color2, vertical = False):
     g = p.Surface((1, 2)) if vertical else p.Surface((2, 1))
@@ -117,23 +154,9 @@ def draw_time_date(elapsed):
     screen.blit(time, time_rect)
     screen.blit(date, date_rect)
 
-def draw_taskbar_buttons(pressed):
-    start_rect = p.Rect(20, 670, 125, 40)
-    draw_bevel(start_rect, (212, 207, 201), 20, (2 if pressed else 5))
-    start_imgwidth = start_rect.height - 10
-    img = p.image.load("thing/files/start_icon.png").convert_alpha()
-    img = p.transform.scale(img, (start_imgwidth, start_imgwidth))
-    screen.blit(img, (start_rect.left + 15, start_rect.top + 5))
-    start_text = font.render("Start", True, (0, 0, 0))
-    start_text_rect = start_text.get_rect(center=(start_rect.centerx+20, start_rect.centery))
-    screen.blit(start_text, start_text_rect)
-
 def draw_start_menu():
     start_menu_rect = p.Rect(20, 340, 300, 300)
     p.draw.rect(screen, (212, 207, 201), start_menu_rect)
-    img = p.image.load("thing/files/shutdown.png").convert_alpha()
-    img = p.transform.scale(img, (40, 40))
-    screen.blit(img, (40, 570))
     shutdown_text = font.render("Shutdown", True, (0, 0, 0))
     shutdown_text_rect = shutdown_text.get_rect(center=(150, 590))
     screen.blit(shutdown_text, shutdown_text_rect)
@@ -160,6 +183,9 @@ def draw_windows():
             temp_surface = p.Surface(temp_rect.size, p.SRCALPHA)
             temp_surface.blit(img, (0, 0))
             screen.blit(temp_surface, (temp_rect.left, temp_rect.top + 7))
+            close_button = p.Rect(window[1].right - 3, window[1].top + 2, 16, 16)
+            img = p.image.load("thing/files/close.png").convert_alpha()
+            screen.blit(p.transform.scale(img, (16, 16)), close_button.topleft)
 
 running = True
 time_delta = 0
@@ -190,19 +216,16 @@ while running:
             if event.button == 1 or event.button == 3:
                 click_start.play()
             if event.button == 1:
-                if p.Rect(20, 670, 125, 40).collidepoint(event.pos):
-                    pressing.append(("start", p.Rect(20, 670, 125, 40), False))
-                if p.Rect(40, 570, 40, 40).collidepoint(event.pos):
-                    pressing.append(("shutdown", p.Rect(40, 570, 40, 40), False))
                 for shortcut in desktop_shortcuts:
                     if shortcut["rect"].collidepoint(event.pos):
-                        pressing.append((shortcut["name"], shortcut["rect"], shortcut))
+                        pressing.append((shortcut, True))
+                for button in random_buttons:
+                    if button.rect.collidepoint(event.pos) and button.enabled:
+                        pressing.append((button, False))
                 if len(pressing) == 0:
                     selection_box = True
                     mouse_before = p.mouse.get_pos()
                     mouse_after = p.mouse.get_pos()
-                    email_shortcut_selected = False
-                    calendar_shortcut_selected = False
         if event.type == p.MOUSEMOTION:
             if selection_box:
                 mouse_after = p.mouse.get_pos()
@@ -217,23 +240,22 @@ while running:
                         else:
                             shortcut["selected"] = False
                 selected = ""
-                for i, (name, rect, item) in enumerate(pressing):
-                    if not item:
-                        if name == "start" and rect.collidepoint(event.pos):
-                            start_menu_open = not start_menu_open
-                        if name == "shutdown" and rect.collidepoint(event.pos):
-                            if start_menu_open:
-                                running = False
-                    elif item and rect.collidepoint(event.pos):
-                        if elapsed_time - item["timer"] < 0.5:
-                            item["timer"] = -10
-                            item["selected"] = False
-                            if item["func"]:
-                                item["func"]()
-                        else:
-                            selected = item["name"]
-                            print(f"Selected: {selected}")
-                            item["timer"] = elapsed_time
+                for i, (item, isShortcut) in enumerate(pressing):
+                    if isShortcut:
+                        if item["rect"].collidepoint(event.pos):
+                            if elapsed_time - item["timer"] < 0.5:
+                                item["timer"] = -10
+                                item["selected"] = False
+                                if item["func"]:
+                                    item["func"]()
+                            else:
+                                selected = item["name"]
+                                print(f"Selected: {selected}")
+                                item["timer"] = elapsed_time
+                    else:
+                        if item.rect.collidepoint(event.pos):
+                            if item.click:
+                                item.click()
                 if selected != "":
                     for shortcut in desktop_shortcuts[:]:
                         shortcut["selected"] = (shortcut["name"] == selected)
@@ -242,7 +264,13 @@ while running:
                         shortcut["selected"] = False
                 pressing.clear()
                 selection_box = False
-    pressing = [x for x in pressing if x[1].collidepoint(p.mouse.get_pos())]
+    for (item, isShortcut) in pressing[:]:
+        if isShortcut:
+            if not item["rect"].collidepoint(p.mouse.get_pos()):
+                pressing.remove((item, isShortcut))
+        else:
+            if not item.rect.collidepoint(p.mouse.get_pos()):
+                pressing.remove((item, isShortcut))
     if not selection_box:
         mouse_before = p.mouse.get_pos()
         mouse_after = p.mouse.get_pos()
@@ -251,10 +279,13 @@ while running:
     draw_selections(mouse_before, mouse_after)
     draw_taskbar()
     draw_time_date(elapsed_time)
-    draw_taskbar_buttons(any(x[0] == "start" for x in pressing))
     draw_windows()
     if start_menu_open:
         draw_start_menu()
+        shutdown_button.enabled = True
+        shutdown_button.draw_button(screen, False)
+    else:
+        shutdown_button.enabled = False
     p.display.flip()
     time_delta = clock.tick(60)/1000
     selection_overlay.fill((0, 0, 0, 0))
