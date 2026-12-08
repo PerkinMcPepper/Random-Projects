@@ -1,4 +1,5 @@
 import pygame as p
+from enum import Enum, auto
 
 p.init()
 p.mixer.init()
@@ -21,10 +22,12 @@ background = p.transform.scale(background, (1280, 720))
 font = p.font.Font("thing/files/Silkscreen.ttf", 18)
 time_font = p.font.Font("thing/files/Silkscreen.ttf", 14)
 
+class Apps(Enum):
+    Inbox, Calendar = auto()
 id = -1
 
 class Button:
-    def __init__(self, rect, click, draw={"normal": {}}, name = "", info = {}, hover = None, drag = None, enabled = True, hidden = False):
+    def __init__(self, rect, click, draw={"normal": {}}, name = "", info = {}, hover = None, drag = None, enabled = True):
         self.rect = rect
         self.click = click
         self.draw = draw
@@ -33,10 +36,8 @@ class Button:
         self.hover = hover
         self.drag = drag
         self.enabled = enabled
-        self.hidden = hidden
+    
     def draw_button(self, surface):
-        if self.hidden:
-            return
         pressed = self in pressing
         hovered = self.rect.collidepoint(p.mouse.get_pos()) and self.enabled
         possible = self.draw.keys()
@@ -66,7 +67,7 @@ class Button:
         return self
 
 class Shortcut:
-    def __init__(self, name, image, rect, imgrect: p.Rect, func, selectrect, selected = False, timer = -10):
+    def __init__(self, name, image, rect, imgrect, func, selectrect, selected = False, timer = -10):
         self.name = name
         self.image = p.transform.scale(image, imgrect.size)
         self.rect = rect
@@ -76,12 +77,42 @@ class Shortcut:
         self.selected = selected
         self.timer = timer
 
-    def draw_shortcut(self, surface: p.Surface, select_surf: p.Surface):
+    def draw_shortcut(self, surface, select_surf):
         surface.blit(self.image, self.imgrect.topleft)
         surface.blit((text := font.render(self.name, True, (0, 0, 0))), text.get_rect(midtop = (self.imgrect.centerx+1, self.imgrect.bottom-7)))
         if self.selected:
             p.draw.rect(select_surf, (0, 128, 255, 128), self.selectrect)
             p.draw.rect(select_surf, (0, 0, 255), self.selectrect, width=2)
+
+class Window:
+    def __init__(self, name, rect, app, id, extra = {}):
+        global make_gradient, move_window
+        self.name = name
+        self.rect = rect
+        self.app = app
+        self.id = id
+        extra["titlebar"] = Button(
+            (temp_rect := p.Rect(self.rect.left + 2, self.rect.top + 2, self.rect.width-4, 20)),
+            None,
+            {"normal": {"image": make_gradient(temp_rect.size, (3, 63, 178), (79, 184, 235)), "img-rect": temp_rect}},
+            "window_titlebar",
+            {"id": id, "drag_offset": (-2, -2)})
+        self.extra["titlebar"].drag = lambda x, y: move_window(id, (x, y), self.extra["titlebar"])
+        extra["close_button"] = Button(
+            (temp_rect := p.Rect(self.rect.right - 19, self.rect.top + 5, 14, 14)),
+            lambda: close_window(id),
+            {"normal": {"bevels": {"colour": (212, 207, 201), "variation": 20, "width": 1}, "image": p.transform.scale(p.image.load("thing/files/close.png").convert_alpha(), (12, 12)), "img-rect": temp_rect.move(1, 1)}},
+            "window_close_button",
+            {"id": self.id})
+        self.extra = extra
+
+    def draw_window(self, surface):
+        p.draw.rect(surface, (0, 0, 0), self.rect.move(10, 10))
+        p.draw.rect(surface, (212, 207, 201), self.rect.inflate(2, 2))
+        p.draw.rect(surface, (212, 207, 201), self.rect)
+        draw_bevel(self.rect, (212, 207, 201), 20, 2)
+        self.extra["titlebar"].enabled = (self == windows[-1])
+        self.extra["titlebar"].draw_button(screen)
 
 desktop_shortcuts = [
     Shortcut(
@@ -138,11 +169,11 @@ def make_gradient(dims, color1, color2, vertical = False):
     g.set_at((0 if vertical else 1, 1 if vertical else 0), color2)
     return p.transform.smoothscale(g, dims)
 
-def draw_bevel(rect, colour, variation, width):
-    p.draw.polygon(screen, tuple(max(0, min(255, (c + variation if width > 0 else c - variation))) for c in colour), [rect.topleft, (rect.right-1, rect.top), (rect.right - abs(width) - 1, rect.top + abs(width)), (rect.left + abs(width), rect.top + abs(width))])
-    p.draw.polygon(screen, tuple(max(0, min(255,(c + variation if width > 0 else c - variation))) for c in colour), [rect.topleft, (rect.left, rect.bottom-1), (rect.left + abs(width), rect.bottom - abs(width) - 1), (rect.left + abs(width), rect.top + abs(width))])
-    p.draw.polygon(screen, tuple(max(0, min(255, (c - variation if width > 0 else c + variation))) for c in colour), [(rect.right-1, rect.top), (rect.right-1, rect.bottom - 1), (rect.right - abs(width) - 1, rect.bottom - abs(width) - 1), (rect.right - abs(width) - 1, rect.top + abs(width))])
-    p.draw.polygon(screen, tuple(max(0, min(255, (c - variation if width > 0 else c + variation))) for c in colour), [(rect.left, rect.bottom - 1), (rect.right-1, rect.bottom - 1), (rect.right - abs(width) - 1, rect.bottom - abs(width) - 1), (rect.left + abs(width), rect.bottom - abs(width) - 1)])
+def draw_bevel(rect, colour, variation, width, surface = screen):
+    p.draw.polygon(surface, tuple(max(0, min(255, (c + variation if width > 0 else c - variation))) for c in colour), [rect.topleft, (rect.right-1, rect.top), (rect.right - abs(width) - 1, rect.top + abs(width)), (rect.left + abs(width), rect.top + abs(width))])
+    p.draw.polygon(surface, tuple(max(0, min(255,(c + variation if width > 0 else c - variation))) for c in colour), [rect.topleft, (rect.left, rect.bottom-1), (rect.left + abs(width), rect.bottom - abs(width) - 1), (rect.left + abs(width), rect.top + abs(width))])
+    p.draw.polygon(surface, tuple(max(0, min(255, (c - variation if width > 0 else c + variation))) for c in colour), [(rect.right-1, rect.top), (rect.right-1, rect.bottom - 1), (rect.right - abs(width) - 1, rect.bottom - abs(width) - 1), (rect.right - abs(width) - 1, rect.top + abs(width))])
+    p.draw.polygon(surface, tuple(max(0, min(255, (c - variation if width > 0 else c + variation))) for c in colour), [(rect.left, rect.bottom - 1), (rect.right-1, rect.bottom - 1), (rect.right - abs(width) - 1, rect.bottom - abs(width) - 1), (rect.left + abs(width), rect.bottom - abs(width) - 1)])
 
 def draw_background():
     screen.blit(background, (0, 0))
@@ -204,28 +235,6 @@ def draw_windows():
     global windows
     for window in windows:
         id = window["id"]
-        p.draw.rect(screen, (0, 0, 0), window["rect"].move(10, 10))
-        p.draw.rect(screen, (212, 207, 201), window["rect"].inflate(2, 2))
-        p.draw.rect(screen, (212, 207, 201), window["rect"])
-        draw_bevel(window["rect"], (212, 207, 201), 20, 2)
-        title_bar = None
-        for button in random_buttons:
-            if button.name == "window_titlebar":
-                if button.info["id"] == id:
-                    title_bar = button
-                    break
-        if title_bar == None:
-            title_bar = Button(
-                (temp_rect := p.Rect(window["rect"].left + 2, window["rect"].top + 2, window["rect"].width-4, 20)),
-                None,
-                {"normal": {"image": make_gradient(temp_rect.size, (3, 63, 178), (79, 184, 235)), "img-rect": temp_rect}},
-                "window_titlebar",
-                {"id": id, "drag_offset": (-2, -2)},
-                drag = lambda x, y: move_window(id, (x, y), title_bar))
-            
-            random_buttons.append(title_bar)
-        title_bar.enabled = (window == windows[-1])
-        title_bar.draw_button(screen)
         
         if window["name"] == "inbox":
             p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window["rect"].left + 10, window["rect"].top + 30, window["rect"].width//3 - 20, window["rect"].height - 40))) and draw_bevel(temp, (232, 227, 221), 100, -5)
@@ -249,11 +258,6 @@ def draw_windows():
                         close_inst = button
                         break
             if close_inst == None:
-                close_inst = Button(p.Rect(close_button),
-                                    lambda: close_window(id),
-                                    {"normal": {"bevels": {"colour": (212, 207, 201), "variation": 20, "width": 1}, "image": p.transform.scale(p.image.load("thing/files/close.png").convert_alpha(), (12, 12)), "img-rect": close_button.move(1, 1)}},
-                                    "window_close_button",
-                                    {"id": window["id"]})
                 random_buttons.append(close_inst)
             close_inst.enabled = (window == windows[-1])
             close_inst.draw_button(screen)
@@ -271,7 +275,6 @@ def draw_windows():
             temp_surface = p.Surface(temp_rect.size, p.SRCALPHA)
             temp_surface.blit(img, (0, 0))
             screen.blit(temp_surface, (temp_rect.left, temp_rect.top + 7))
-            close_button = p.Rect(window["rect"].right - 19, window["rect"].top + 5, 14, 14)
             close_inst = None
             
             for button in random_buttons[:]:
