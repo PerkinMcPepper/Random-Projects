@@ -23,8 +23,27 @@ font = p.font.Font("thing/files/Silkscreen.ttf", 18)
 time_font = p.font.Font("thing/files/Silkscreen.ttf", 14)
 
 class Apps(Enum):
-    Inbox, Calendar = auto()
+    Inbox = auto()
+    Calendar = auto()
 id = -1
+
+class ScrollFrame:
+    def __init__(self, rect, list, draw={"normal": {}}, enabled = True, scroll = 0):
+        self.rect = rect
+        self.list = list
+        self.draw = draw
+        self.enabled = enabled
+        self.scroll = scroll
+
+    def draw_frame(self, surface):
+        possible = self.draw.keys()
+        if not self.enabled and "disabled" in possible:
+            draw = self.draw["disabled"]
+        else:
+            draw = self.draw["normal"]
+        p.draw.rect(surface, (212, 207, 201) if not "colour" in draw else draw["colour"], self.rect)
+        if "bevels" in self.draw:
+            draw_bevel(self.rect, draw["bevels"]["colour"], draw["bevels"]["variation"], draw["bevels"]["width"])
 
 class Button:
     def __init__(self, rect, click, draw={"normal": {}}, name = "", info = {}, hover = None, drag = None, enabled = True):
@@ -49,11 +68,7 @@ class Button:
             draw = self.draw["hovered"]
         else:
             draw = self.draw["normal"]
-        if "pressed" in self.draw:
-            draw = self.draw["pressed"] if pressed else self.draw["normal"]
-        else:
-            draw = self.draw["normal"]
-        p.draw.rect(surface, (212, 207, 201) if not "draw" in draw else draw["colour"], self.rect)
+        p.draw.rect(surface, (212, 207, 201) if not "colour" in draw else draw["colour"], self.rect)
         if "bevels" in draw:
             draw_bevel(self.rect, draw["bevels"]["colour"], draw["bevels"]["variation"], draw["bevels"]["width"])
         if "image" in draw:
@@ -85,11 +100,12 @@ class Shortcut:
             p.draw.rect(select_surf, (0, 0, 255), self.selectrect, width=2)
 
 class Window:
-    def __init__(self, name, rect, app, id, extra = {}):
-        global make_gradient, move_window
+    def __init__(self, name, rect, app, image, id, extra = {}):
+        global make_gradient
         self.name = name
         self.rect = rect
         self.app = app
+        self.image = p.transform.scale(image, (20, 20))
         self.id = id
         extra["titlebar"] = Button(
             (temp_rect := p.Rect(self.rect.left + 2, self.rect.top + 2, self.rect.width-4, 20)),
@@ -97,22 +113,65 @@ class Window:
             {"normal": {"image": make_gradient(temp_rect.size, (3, 63, 178), (79, 184, 235)), "img-rect": temp_rect}},
             "window_titlebar",
             {"id": id, "drag_offset": (-2, -2)})
-        self.extra["titlebar"].drag = lambda x, y: move_window(id, (x, y), self.extra["titlebar"])
+        self.extra["titlebar"].drag = lambda x, y: self.move((x, y))
         extra["close_button"] = Button(
             (temp_rect := p.Rect(self.rect.right - 19, self.rect.top + 5, 14, 14)),
-            lambda: close_window(id),
+            lambda: self.close(),
             {"normal": {"bevels": {"colour": (212, 207, 201), "variation": 20, "width": 1}, "image": p.transform.scale(p.image.load("thing/files/close.png").convert_alpha(), (12, 12)), "img-rect": temp_rect.move(1, 1)}},
             "window_close_button",
             {"id": self.id})
+        extra["title"] = font.render(name, True, (255, 255, 255))
+        extra["title_rect"] = extra["title"].get_rect(center=(self.rect.left + extra["title"].get_width()//2 + 5, self.rect.top + 10))
+        if app == Apps.Inbox:
+            extra["email_list"] = ScrollFrame(
+                p.Rect(self.rect.left + 10, self.rect.top + 30, self.rect.width//3 - 20, self.rect.height - 40),
+                None,
+                {"normal": {"bevels": {"colour": (232, 227, 221), "variation": 100, "width": -5}, "colour": (232, 227, 221)}}
+            )
+            extra["email_display"] = ScrollFrame(
+                p.Rect(self.rect.left + self.rect.width//3 + 10, self.rect.top + 30, (self.rect.width*2)//3 - 20, self.rect.height - 40),
+                None,
+                {"normal": {"bevels": {"colour": (232, 227, 221), "variation": 100, "width": -5}, "colour": (232, 227, 221)}}
+            )
+        extra["underline"] = p.Surface(font.render(name[0], True, (255, 255, 255)).get_rect(topleft=(extra["title_rect"], extra["title_rect"].top - 1)))
+        extra["underline"].blit(p.image.load("thing/files/underline.png").convert_alpha(), (0, 0))
         self.extra = extra
 
+    def close(self):
+        for x in self.extra.values():
+            if type(x) == Button:
+                if x in random_buttons:
+                    random_buttons.remove(x)
+            if type(x) == ScrollFrame:
+                if x in scrollframes:
+                    scrollframes.remove(x)
+        windows.remove(self)
+        self = None
+    
     def draw_window(self, surface):
+        surface.blit(self.extra["title"], self.extra["title_rect"])
+        surface.blit(self.extra["underline"], (temp_rect.left, temp_rect.top + 7))
         p.draw.rect(surface, (0, 0, 0), self.rect.move(10, 10))
         p.draw.rect(surface, (212, 207, 201), self.rect.inflate(2, 2))
         p.draw.rect(surface, (212, 207, 201), self.rect)
         draw_bevel(self.rect, (212, 207, 201), 20, 2)
-        self.extra["titlebar"].enabled = (self == windows[-1])
-        self.extra["titlebar"].draw_button(screen)
+        for x in self.extra.values():
+            if type(x) == Button:
+                x.enabled == (self == windows[-1])
+                x.draw_button(screen)
+            elif type(x) == ScrollFrame:
+                x.enabled = (self == windows[-1])
+                x.draw_frame(screen)
+    
+    def move(self, pos):
+        global dragging_item, dragging_grip
+        movement = (0, 0)
+        temp = self.rect
+        self.rect = p.Rect((pos[0]+dragging_grip[0], pos[1]+dragging_grip[1]), temp.size).clamp(screen.get_rect())
+        movement = (self.rect.left - temp.left, self.rect.top - temp.top)
+        for x in self.extra.values():
+            if type(x) == Button or type(x) == ScrollFrame:
+                x.rect.move_ip(movement)
 
 desktop_shortcuts = [
     Shortcut(
@@ -155,6 +214,8 @@ random_buttons = [
         {"normal": {"image": p.transform.scale(p.image.load("thing/files/shutdown.png").convert_alpha(), (40, 40)),
                     "img-rect": p.Rect(40, 570, 40, 40)}},
         "Shutdown")]
+
+scrollframes = []
 
 irb = {}
 
@@ -237,30 +298,16 @@ def draw_windows():
         id = window["id"]
         
         if window["name"] == "inbox":
-            p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window["rect"].left + 10, window["rect"].top + 30, window["rect"].width//3 - 20, window["rect"].height - 40))) and draw_bevel(temp, (232, 227, 221), 100, -5)
-            p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window["rect"].left + window["rect"].width//3 + 10, window["rect"].top + 30, (window["rect"].width*2)//3 - 20, window["rect"].height - 40))) and draw_bevel(temp, (232, 227, 221), 100, -5)
-            text = font.render("Inbox", True, (255, 255, 255))
+            
             text_rect = text.get_rect(center=(window["rect"].left + text.get_width()//2 + 5, window["rect"].top + 10))
             screen.blit(text, text_rect)
             img = p.image.load("thing/files/inbox_icon.png").convert_alpha()
             screen.blit(p.transform.scale(img, (20, 20)), (text_rect.right + 5, window["rect"].top))
             img = p.image.load("thing/files/underline.png").convert_alpha()
-            temp_rect = font.render("I", True, (255, 255, 255)).get_rect(topleft=(text_rect.left, text_rect.top - 1))
+            temp_rect = 
             temp_surface = p.Surface(temp_rect.size, p.SRCALPHA)
             temp_surface.blit(img, (0, 0))
             screen.blit(temp_surface, (temp_rect.left, temp_rect.top + 7))
-            close_button = p.Rect(window["rect"].right - 19, window["rect"].top + 5, 14, 14)
-            close_inst = None
-            
-            for button in random_buttons[:]:
-                if "id" in button.info and button.name == "window_close_button":
-                    if button.info["id"] == window["id"]:
-                        close_inst = button
-                        break
-            if close_inst == None:
-                random_buttons.append(close_inst)
-            close_inst.enabled = (window == windows[-1])
-            close_inst.draw_button(screen)
 
         elif window["name"] == "calendar":
             p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window["rect"].left + 10, window["rect"].top + 30, window["rect"].width//3 - 20, window["rect"].height - 40))) and draw_bevel(temp, (232, 227, 221), 100, -5)
@@ -275,45 +322,7 @@ def draw_windows():
             temp_surface = p.Surface(temp_rect.size, p.SRCALPHA)
             temp_surface.blit(img, (0, 0))
             screen.blit(temp_surface, (temp_rect.left, temp_rect.top + 7))
-            close_inst = None
-            
-            for button in random_buttons[:]:
-                if "id" in button.info and button.name == "window_close_button":
-                    if button.info["id"] == window["id"]:
-                        close_inst = button
-                        break
-            if close_inst == None:
-                close_inst = Button(p.Rect(close_button),
-                                    lambda: close_window(id),
-                                    {"normal": {"bevels": {"colour": (212, 207, 201), "variation": 20, "width": 1}, "image": p.transform.scale(p.image.load("thing/files/close.png").convert_alpha(), (12, 12)), "img-rect": close_button.move(1, 1)}},
-                                    "window_close_button",
-                                    {"id": window["id"]})
-                random_buttons.append(close_inst)
-            close_inst.enabled = (window == windows[-1])
-            close_inst.draw_button(screen)
 
-def close_window(id):
-    for x in windows:
-        if x["id"] == id:
-            windows.remove(x)
-    for button in random_buttons[:]:
-        if "id" in button.info:
-            if button.info["id"] == id:
-                random_buttons.remove(button)
-
-def move_window(id, pos, args):
-    global dragging_item, dragging_grip
-    movement = (0, 0)
-    for x in windows:
-        if x["id"] == id:
-            temp = x["rect"]
-            x["rect"] = p.Rect((pos[0]+dragging_grip[0], pos[1]+dragging_grip[1]), temp.size).clamp(screen.get_rect())
-            movement = (x["rect"].left - temp.left, x["rect"].top - temp.top)
-    for button in random_buttons[:]:
-        if "id" in button.info:
-            if button.info["id"] == id:
-                button.set_rect(button.rect.move(movement))
-    dragging_item = args
 
 def move_shortcut(shortcut: Shortcut, pos):
     global dragging_item, dragging_grip
