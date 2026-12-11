@@ -1,26 +1,27 @@
 import pygame as p
 from enum import Enum, auto
 
+sped_mode = False
+format = "thing/files/" if not sped_mode else "files/"
+
 p.init()
 p.mixer.init()
 p.font.init()
-
-click_start = p.mixer.Sound("thing/files/click_start.mp3")
-click_end = p.mixer.Sound("thing/files/click_end.mp3")
-startup_sound = p.mixer.Sound("thing/files/startup.mp3")
-shutdown_sound = p.mixer.Sound("thing/files/shutdown.mp3")
+click_start = p.mixer.Sound(format + "click_start.mp3")
+click_end = p.mixer.Sound(format + "click_end.mp3")
+startup_sound = p.mixer.Sound(format + "startup.mp3")
+shutdown_sound = p.mixer.Sound(format + "shutdown.mp3")
 
 screen = p.display.set_mode((1280, 720))
 selection_overlay = p.Surface(screen.get_size(), p.SRCALPHA)
 p.display.set_caption("[PLACEHOLDER]")
 
 clock = p.time.Clock()
+background = p.image.load(format + "wallpaper.png").convert()
 
-background = p.image.load("thing/files/wallpaper.png").convert()
 background = p.transform.scale(background, (1280, 720))
-
-font = p.font.Font("thing/files/Silkscreen.ttf", 18)
-time_font = p.font.Font("thing/files/Silkscreen.ttf", 14)
+font = p.font.Font(format + "Silkscreen.ttf", 18)
+time_font = p.font.Font(format + "Silkscreen.ttf", 14)
 
 class Apps(Enum):
     Inbox = auto()
@@ -42,7 +43,7 @@ class ScrollFrame:
         else:
             draw = self.draw["normal"]
         p.draw.rect(surface, (212, 207, 201) if not "colour" in draw else draw["colour"], self.rect)
-        if "bevels" in self.draw:
+        if "bevels" in draw:
             draw_bevel(self.rect, draw["bevels"]["colour"], draw["bevels"]["variation"], draw["bevels"]["width"])
 
 class Button:
@@ -55,7 +56,7 @@ class Button:
         self.hover = hover
         self.drag = drag
         self.enabled = enabled
-    
+
     def draw_button(self, surface):
         pressed = self in pressing
         hovered = self.rect.collidepoint(p.mouse.get_pos()) and self.enabled
@@ -113,13 +114,15 @@ class Window:
             {"normal": {"image": make_gradient(temp_rect.size, (3, 63, 178), (79, 184, 235)), "img-rect": temp_rect}},
             "window_titlebar",
             {"id": id, "drag_offset": (-2, -2)})
-        self.extra["titlebar"].drag = lambda x, y: self.move((x, y))
+        extra["titlebar"].drag = lambda pos: self.move(pos)
+        random_buttons.append(extra["titlebar"])
         extra["close_button"] = Button(
             (temp_rect := p.Rect(self.rect.right - 19, self.rect.top + 5, 14, 14)),
             lambda: self.close(),
-            {"normal": {"bevels": {"colour": (212, 207, 201), "variation": 20, "width": 1}, "image": p.transform.scale(p.image.load("thing/files/close.png").convert_alpha(), (12, 12)), "img-rect": temp_rect.move(1, 1)}},
+            {"normal": {"bevels": {"colour": (212, 207, 201), "variation": 20, "width": 1}, "image": p.transform.scale(p.image.load(format + "close.png").convert_alpha(), (12, 12)), "img-rect": temp_rect.move(1, 1)}},
             "window_close_button",
             {"id": self.id})
+        random_buttons.append(extra["close_button"])
         extra["title"] = font.render(name, True, (255, 255, 255))
         extra["title_rect"] = extra["title"].get_rect(center=(self.rect.left + extra["title"].get_width()//2 + 5, self.rect.top + 10))
         if app == Apps.Inbox:
@@ -133,8 +136,8 @@ class Window:
                 None,
                 {"normal": {"bevels": {"colour": (232, 227, 221), "variation": 100, "width": -5}, "colour": (232, 227, 221)}}
             )
-        extra["underline"] = p.Surface(font.render(name[0], True, (255, 255, 255)).get_rect(topleft=(extra["title_rect"], extra["title_rect"].top - 1)))
-        extra["underline"].blit(p.image.load("thing/files/underline.png").convert_alpha(), (0, 0))
+        extra["underline"] = p.Surface(font.render(name[0], True, (255, 255, 255)).get_rect(topleft=(extra["title_rect"].left, extra["title_rect"].top - 1)).size, p.SRCALPHA)
+        extra["underline"].blit(p.image.load(format + "underline.png").convert_alpha(), (0, 0))
         self.extra = extra
 
     def close(self):
@@ -147,10 +150,8 @@ class Window:
                     scrollframes.remove(x)
         windows.remove(self)
         self = None
-    
+
     def draw_window(self, surface):
-        surface.blit(self.extra["title"], self.extra["title_rect"])
-        surface.blit(self.extra["underline"], (temp_rect.left, temp_rect.top + 7))
         p.draw.rect(surface, (0, 0, 0), self.rect.move(10, 10))
         p.draw.rect(surface, (212, 207, 201), self.rect.inflate(2, 2))
         p.draw.rect(surface, (212, 207, 201), self.rect)
@@ -162,7 +163,9 @@ class Window:
             elif type(x) == ScrollFrame:
                 x.enabled = (self == windows[-1])
                 x.draw_frame(screen)
-    
+        surface.blit(self.extra["title"], self.extra["title_rect"])
+        surface.blit(self.extra["underline"], (self.extra["title_rect"].left, self.extra["title_rect"].top + 7))
+
     def move(self, pos):
         global dragging_item, dragging_grip
         movement = (0, 0)
@@ -170,23 +173,27 @@ class Window:
         self.rect = p.Rect((pos[0]+dragging_grip[0], pos[1]+dragging_grip[1]), temp.size).clamp(screen.get_rect())
         movement = (self.rect.left - temp.left, self.rect.top - temp.top)
         for x in self.extra.values():
-            if type(x) == Button or type(x) == ScrollFrame:
+            if type(x) == Button:
+                x.set_rect(p.Rect(x.rect.left + movement[0], x.rect.top + movement[1], *x.rect.size))
+            elif type(x) == ScrollFrame:
                 x.rect.move_ip(movement)
+            elif type(x) == p.Rect:
+                x.move_ip(movement)
 
 desktop_shortcuts = [
     Shortcut(
         "Calendar",
-        p.image.load("thing/files/calendar_icon.png"),
+        p.image.load(format + "calendar_icon.png"),
         p.Rect(30, 130, 75, 75),
         p.Rect(30, 130, 75, 75),
-        lambda: exec("windows.append({\"name\": \"calendar\", \"rect\": p.Rect(290, 110, 700, 500), \"id\": id + 1, \"extra\": [], \"titlebar\": None})\nid += 1", globals()),
+        lambda: exec("windows.append(Window(\"Calendar\", p.Rect(290, 110, 700, 500), Apps.Calendar, p.image.load(format + \"calendar_icon.png\"), id))\nid += 1", globals()),
         p.Rect(15, 125, 105, 105)),
     Shortcut(
         "Inbox",
-        p.image.load("thing/files/inbox_icon.png"),
+        p.image.load(format + "inbox_icon.png"),
         p.Rect(30, 30, 75, 75),
         p.Rect(30, 30, 75, 75),
-        lambda: exec("windows.append({\"name\": \"inbox\", \"rect\": p.Rect(290, 110, 700, 500), \"id\": id + 1, \"extra\": [], \"titlebar\": None})\nid += 1", globals()),
+        lambda: exec("windows.append(Window(\"Inbox\", p.Rect(290, 110, 700, 500), Apps.Inbox, p.image.load(format + \"inbox_icon.png\"), id))\nid += 1", globals()),
         p.Rect(15, 25, 105, 105))]
 #note to self
 #dict structure is name=, image=, rect=, img-rect=, func=, select-rect=, text-center=, selected=, timer=, active=
@@ -196,7 +203,7 @@ date = ""
 emails = [{"subject": "Meeting Reminder", "sender": "bob@company.org", "content": "Don't forget about the meeting tomorrow at 10 AM.", "unread": True}]
 
 temp_text = font.render("Start", True, (0, 0, 0))
-temp_icon = p.transform.scale(p.image.load("thing/files/start_icon.png").convert_alpha(), (temp_text.get_height(), temp_text.get_height()))
+temp_icon = p.transform.scale(p.image.load(format + "start_icon.png").convert_alpha(), (temp_text.get_height(), temp_text.get_height()))
 combined = p.Surface((temp_text.get_width() + temp_icon.get_height() + 5, temp_text.get_height()), p.SRCALPHA)
 combined.blit(temp_text, (0, 0))
 combined.blit(temp_icon, (temp_text.get_width() + 5, 0))
@@ -207,12 +214,12 @@ random_buttons = [
         lambda: exec("start_menu_open = not start_menu_open", globals()),
         {"normal": {"bevels": {"colour": (212, 207, 201), "variation": 20, "width": 5}, "image": combined, "img-rect": p.Rect(82.5-(combined.get_width()/2), 690-(combined.get_height()/2), 125, 40)},
          "pressed": {"bevels": {"colour": (212, 207, 201), "variation": 20, "width": 2}, "image": combined, "img-rect": p.Rect(82.5-(combined.get_width()/2), 690-(combined.get_height()/2), 125, 40)}},
-         "Start Menu Button"),
+        "Start Menu Button"),
     Button(
         p.Rect(40, 570, 40, 40),
         lambda: exec("running = False", globals()),
-        {"normal": {"image": p.transform.scale(p.image.load("thing/files/shutdown.png").convert_alpha(), (40, 40)),
-                    "img-rect": p.Rect(40, 570, 40, 40)}},
+        {"normal": {"image": p.transform.scale(p.image.load(format + "shutdown.png").convert_alpha(), (40, 40)),
+                "img-rect": p.Rect(40, 570, 40, 40)}},
         "Shutdown")]
 
 scrollframes = []
@@ -238,25 +245,6 @@ def draw_bevel(rect, colour, variation, width, surface = screen):
 
 def draw_background():
     screen.blit(background, (0, 0))
-
-def draw_desktop_shortcuts():
-    for shortcut in desktop_shortcuts:
-        icon = p.image.load(shortcut["image"]).convert_alpha()
-        icon = p.transform.scale(icon, shortcut["img-rect"].size)
-        screen.blit(icon, shortcut["img-rect"].topleft)
-        label = font.render(shortcut["name"], True, (0, 0, 0))
-        label_rect = label.get_rect(center=(shortcut["text-center"]))
-        screen.blit(label, label_rect)
-
-        if shortcut["name"] == "Inbox":
-            img = None
-            if sum(1 for x in emails if x["unread"]) > 9:
-                img = p.image.load("thing/files/notification_9+.png").convert_alpha()
-            else:
-                img = p.image.load(f"thing/files/notification_{str(sum(1 for x in emails if x['unread']))}.png").convert_alpha()
-            img = p.transform.scale(img, (30, 30))
-            temp_pos = shortcut["img-rect"].topleft
-            screen.blit(img, (temp_pos[0]+55, temp_pos[1]+5))
 
 def draw_select_box(mouse_before, mouse_after):
     if mouse_before != mouse_after:
@@ -291,38 +279,6 @@ def draw_start_menu():
     shutdown_text = font.render("Shutdown", True, (0, 0, 0))
     shutdown_text_rect = shutdown_text.get_rect(center=(150, 590))
     screen.blit(shutdown_text, shutdown_text_rect)
-
-def draw_windows():
-    global windows
-    for window in windows:
-        id = window["id"]
-        
-        if window["name"] == "inbox":
-            
-            text_rect = text.get_rect(center=(window["rect"].left + text.get_width()//2 + 5, window["rect"].top + 10))
-            screen.blit(text, text_rect)
-            img = p.image.load("thing/files/inbox_icon.png").convert_alpha()
-            screen.blit(p.transform.scale(img, (20, 20)), (text_rect.right + 5, window["rect"].top))
-            img = p.image.load("thing/files/underline.png").convert_alpha()
-            temp_rect = 
-            temp_surface = p.Surface(temp_rect.size, p.SRCALPHA)
-            temp_surface.blit(img, (0, 0))
-            screen.blit(temp_surface, (temp_rect.left, temp_rect.top + 7))
-
-        elif window["name"] == "calendar":
-            p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window["rect"].left + 10, window["rect"].top + 30, window["rect"].width//3 - 20, window["rect"].height - 40))) and draw_bevel(temp, (232, 227, 221), 100, -5)
-            p.draw.rect(screen, (232, 227, 221), (temp := p.Rect(window["rect"].left + window["rect"].width//3 + 10, window["rect"].top + 30, (window["rect"].width*2)//3 - 20, window["rect"].height - 40))) and draw_bevel(temp, (232, 227, 221), 100, -5)
-            text = font.render("Calendar", True, (255, 255, 255))
-            text_rect = text.get_rect(center=(window["rect"].left + text.get_width()//2 + 5, window["rect"].top + 10))
-            screen.blit(text, text_rect)
-            img = p.image.load("thing/files/inbox_icon.png").convert_alpha()
-            screen.blit(p.transform.scale(img, (20, 20)), (text_rect.right + 5, window["rect"].top))
-            img = p.image.load("thing/files/underline.png").convert_alpha()
-            temp_rect = font.render("C", True, (255, 255, 255)).get_rect(topleft=(text_rect.left, text_rect.top - 1))
-            temp_surface = p.Surface(temp_rect.size, p.SRCALPHA)
-            temp_surface.blit(img, (0, 0))
-            screen.blit(temp_surface, (temp_rect.left, temp_rect.top + 7))
-
 
 def move_shortcut(shortcut: Shortcut, pos):
     global dragging_item, dragging_grip
@@ -367,7 +323,8 @@ while running:
             for item in pressing:
                 if type(item) == Button:
                     if item.drag:
-                        item.drag(*event.pos)
+                        item.drag(event.pos)
+                        dragging_item = item
                 else:
                     dragging_item = item
                     move_shortcut(item, event.pos)
@@ -385,7 +342,7 @@ while running:
                             dragging_grip = (button.rect.left - event.pos[0], button.rect.top - event.pos[1])
                             if "drag_offset" in button.info:
                                 dragging_grip = (dragging_grip[0] + (offset := button.info["drag_offset"])[0], dragging_grip[1] + offset[1])
-                to_topL = [x for x in windows if x["rect"].collidepoint(event.pos)]
+                to_topL = [x for x in windows if x.rect.collidepoint(event.pos)]
                 if len(pressing) == 0 and len(to_topL) == 0:
                     for shortcut in desktop_shortcuts:
                         if shortcut.rect.collidepoint(event.pos):
@@ -431,6 +388,7 @@ while running:
             if event.key == p.K_DELETE:
                 [desktop_shortcuts.remove(x) for x in desktop_shortcuts[:] if x.selected]
     ids = []
+    print([x.name for x in random_buttons], [x.name for x in scrollframes])
     for item in pressing[:]:
         if (not item.rect.collidepoint(p.mouse.get_pos())) and item != dragging_item:
             pressing.remove(item)
@@ -451,11 +409,13 @@ while running:
         mouse_before = p.mouse.get_pos()
         mouse_after = p.mouse.get_pos()
     draw_background()
-    [x.draw_shortcut(screen, selection_overlay) for x in desktop_shortcuts]
+    for shortcut in desktop_shortcuts:
+        shortcut.draw_shortcut(screen, selection_overlay)
     draw_select_box(mouse_before, mouse_after)
     draw_taskbar()
     draw_time_date(elapsed_time)
-    draw_windows()
+    for window in windows:
+        window.draw_window(screen)
     if start_menu_open:
         draw_start_menu()
         irb["Shutdown"].enabled = True
